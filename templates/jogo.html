@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Pôster do Dia — Jogar{% endblock %}
+
+{% block content %}
+<div class="card space-between">
+  <div>
+    <h1 style="margin: 0 0 4px;">Adivinhe o filme pelo pôster</h1>
+    <p style="margin: 0; color: var(--muted);">
+      Comece com 1/6 da imagem revelada. A cada palpite errado, mais uma parte aparece.
+    </p>
+  </div>
+  <div class="row">
+    <button type="button" id="btn-modo-diario" class="btn btn-primary">Desafio do Dia</button>
+    <button type="button" id="btn-modo-aleatorio" class="btn">Nova Partida Aleatória</button>
+  </div>
+</div>
+
+<div id="jogo-alerta" class="alert hidden"></div>
+
+<div id="jogo-area" class="grid-2 hidden">
+  <div class="card">
+    <div class="space-between" style="margin-bottom: 8px;">
+      <strong id="modo-badge">Desafio do Dia</strong>
+      <span id="partes-texto" class="badge">Partes: 1/6</span>
+    </div>
+    <div class="poster-frame">
+      <img id="poster-img" src="" alt="Fração do pôster do filme">
+    </div>
+    <p id="desafio-data-info" style="margin: 8px 0 0; font-size: 0.85rem; color: var(--muted);"></p>
+  </div>
+
+  <div>
+    <div id="painel-palpite" class="card">
+      <h2 style="margin: 0 0 10px; font-size: 1.1rem;">Seu palpite (<span id="tentativa-atual">1</span> de 6)</h2>
+
+      <div class="form-grid" style="margin-bottom: 10px;">
+        <div>
+          <label for="filtro-genero">Filtrar gênero (opcional)</label>
+          <select id="filtro-genero">
+            <option value="">Todos os gêneros</option>
+          </select>
+        </div>
+        <div>
+          <label for="filtro-ano">Filtrar ano (opcional)</label>
+          <input type="number" id="filtro-ano" min="1888" max="2100" placeholder="Ex: 2014">
+        </div>
+      </div>
+
+      <div class="autocomplete-wrapper">
+        <label for="busca-filme">Digite o título do filme (mín. 2 letras)</label>
+        <input type="text" id="busca-filme" autocomplete="off" placeholder="Ex: Interestelar">
+        <div id="autocomplete-lista" class="autocomplete-list hidden"></div>
+      </div>
+
+      <div class="row" style="margin-top: 12px;">
+        <button type="button" id="btn-confirmar-palpite" class="btn btn-primary" disabled>
+          Confirmar palpite
+        </button>
+        <span id="filme-selecionado-label" style="font-size: 0.9rem; color: var(--muted);"></span>
+      </div>
+    </div>
+
+    <div id="painel-resultado" class="card hidden">
+      <h2 id="resultado-titulo" style="margin: 0 0 6px;"></h2>
+      <p id="resultado-subtitulo" style="margin: 0 0 10px; color: var(--muted);"></p>
+      <div id="filme-revelado-detalhes" style="margin-bottom: 12px;"></div>
+      <div class="row">
+        <button type="button" id="btn-jogar-aleatoria-fim" class="btn btn-primary">
+          Jogar partida aleatória
+        </button>
+        <span id="cronometro-proximo" style="font-size: 0.85rem; color: var(--muted);"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin: 0 0 6px; font-size: 1rem;">Histórico de palpites</h3>
+      <ul id="historico-palpites" class="guess-list"></ul>
+      <p id="historico-vazio" style="margin: 6px 0 0; color: var(--muted); font-size: 0.9rem;">
+        Nenhum palpite enviado ainda.
+      </p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin: 0 0 8px; font-size: 1rem;">Suas estatísticas locais &amp; comunidade</h3>
+      <div class="grid-stats" style="margin-bottom: 0;">
+        <div class="stat-box">
+          <div id="stat-local-jogos" class="stat-value">0</div>
+          <div class="stat-label">Seus jogos</div>
+        </div>
+        <div class="stat-box">
+          <div id="stat-local-vitorias" class="stat-value">0</div>
+          <div class="stat-label">Suas vitórias</div>
+        </div>
+        <div class="stat-box">
+          <div id="stat-local-sequencia" class="stat-value">0</div>
+          <div class="stat-label">Sequência atual</div>
+        </div>
+        <div class="stat-box">
+          <div id="stat-global-taxa" class="stat-value">-</div>
+          <div class="stat-label">Taxa global de acertos</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/jogo.js' %}"></script>
+{% endblock %}

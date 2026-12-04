@@ -71,12 +71,44 @@
 | Camada | Tecnologia | Versão |
 | --- | --- | --- |
 | Linguagem | Python | 3.12 |
-| Frontend | HTML, CSS, JavaScript | - |
-| Backend | Django | - |
-| Banco de dados | A definir | - |
-| Testes | A definir | - |
-| Infraestrutura | [Ex.: Docker, GitHub Actions] | — |
-| Outras ferramentas | Figma | — |
+| Frontend | HTML, CSS, JavaScript (puro, em templates Django) | - |
+| Backend | Django + Django REST Framework + drf-spectacular | 5.1 / 3.15 |
+| Banco de dados | PostgreSQL | 16 |
+| Testes | Django APITestCase | - |
+| Infraestrutura | Docker e Docker Compose | — |
+| Outras ferramentas | Pillow, TMDB API v3, Figma | — |
+
+---
+
+## Como executar com Docker
+
+1. (Opcional) Copie `.env.example` para `.env` e informe sua chave `TMDB_READ_ACCESS_TOKEN` caso queira importar filmes diretamente da TMDB:
+
+```bash
+cp .env.example .env
+```
+
+2. Suba os containers (PostgreSQL + aplicação Django):
+
+```bash
+docker compose up --build
+```
+
+Na inicialização, as migrações e o comando `seed_data` são executados automaticamente, criando filmes iniciais, desafios agendados (incluindo o de hoje), partidas de exemplo e o usuário administrador padrão.
+
+### Acessos principais
+
+- **Jogo:** `http://localhost:8000/`
+- **Documentação Swagger (OpenAPI):** `http://localhost:8000/api-docs/`
+- **Painel Administrativo:** `http://localhost:8000/admin-painel/login/`
+  - Usuário padrão: `admin`
+  - Senha padrão: `admin123`
+
+### Executar os testes automatizados
+
+```bash
+docker compose exec web python manage.py test core -v 2
+```
 
 ---
 

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Login Administrativo — Pôster do Dia{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 440px; margin: 24px auto;">
+  <h1 style="margin: 0 0 8px;">Área Administrativa</h1>
+  <p style="margin: 0 0 14px; color: var(--muted); font-size: 0.92rem;">
+    Entre com seu usuário ou e-mail de administrador para gerenciar filmes, desafios e relatórios.
+  </p>
+
+  <div id="login-alerta" class="alert alert-error hidden"></div>
+
+  <form id="form-admin-login">
+    <div style="margin-bottom: 12px;">
+      <label for="login-username">Usuário ou e-mail</label>
+      <input type="text" id="login-username" required placeholder="admin">
+    </div>
+    <div style="margin-bottom: 14px;">
+      <label for="login-password">Senha</label>
+      <input type="password" id="login-password" required placeholder="••••••••">
+    </div>
+    <button type="submit" class="btn btn-primary" style="width: 100%;">Entrar</button>
+  </form>
+
+  <p style="margin: 14px 0 0; font-size: 0.85rem; color: var(--muted);">
+    Credenciais padrão de desenvolvimento (seed): <code>admin</code> / <code>admin123</code>.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/admin_login.js' %}"></script>
+{% endblock %}

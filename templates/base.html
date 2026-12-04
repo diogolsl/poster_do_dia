@@ -1,0 +1,63 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Pôster do Dia{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+  <header class="navbar no-print">
+    <div class="navbar-inner">
+      <a class="brand" href="/">Pôster do Dia</a>
+      <nav class="nav-links">
+        <a href="/" class="{% if request.path == '/' %}active{% endif %}">Jogar</a>
+        <a href="/api-docs/" target="_blank">API Docs (Swagger)</a>
+        <a href="/admin-painel/catalogo/" class="{% if 'catalogo' in request.path %}active{% endif %}">Catálogo</a>
+        <a href="/admin-painel/desafios/" class="{% if 'desafios' in request.path %}active{% endif %}">Desafios</a>
+        <a href="/admin-painel/relatorios/" class="{% if 'relatorios' in request.path %}active{% endif %}">Relatórios</a>
+        <span id="nav-admin-status"></span>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer no-print">
+    <div class="container space-between">
+      <span>Pôster do Dia · Um pôster. Seis chances.</span>
+      <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+    </div>
+  </footer>
+
+  <script src="{% static 'js/api.js' %}"></script>
+  <script>
+    (function () {
+      const box = document.getElementById("nav-admin-status");
+      if (!box || !window.PosterAPI) return;
+      const user = window.PosterAPI.getAdminUser();
+      const token = window.PosterAPI.getAdminToken();
+      if (token && user) {
+        box.innerHTML =
+          '<span style="color: var(--muted); font-size:0.85rem;">Admin: ' +
+          window.PosterAPI.escapeHtml(user.username || "admin") +
+          '</span> <button type="button" id="btn-nav-logout" class="btn" style="padding:4px 8px; font-size:0.8rem;">Sair</button>';
+        const btn = document.getElementById("btn-nav-logout");
+        btn.addEventListener("click", async function () {
+          try {
+            await window.PosterAPI.apiFetch("/api/v1/admin/logout", { method: "POST", auth: true });
+          } catch {}
+          window.PosterAPI.clearAdminSession();
+          window.location.href = "/admin-painel/login/";
+        });
+      } else {
+        box.innerHTML = '<a href="/admin-painel/login/">Entrar Admin</a>';
+      }
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

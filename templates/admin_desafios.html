@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Desafios Diários — Administração{% endblock %}
+
+{% block content %}
+<div class="space-between" style="margin-bottom: 12px;">
+  <h1 style="margin: 0;">Agendar Desafios Diários</h1>
+</div>
+
+<div id="desafios-alerta" class="alert hidden"></div>
+
+<div class="card">
+  <h2 id="form-desafio-titulo" style="margin: 0 0 10px; font-size: 1.1rem;">Novo / Editar Agendamento</h2>
+  <form id="form-desafio" class="form-grid">
+    <input type="hidden" id="desafio-id">
+    <div>
+      <label for="desafio-data">Data do desafio *</label>
+      <input type="date" id="desafio-data" required>
+    </div>
+    <div>
+      <label for="desafio-filme-id">Filme *</label>
+      <select id="desafio-filme-id" required></select>
+    </div>
+    <div style="display: flex; align-items: flex-end; gap: 8px;">
+      <button type="submit" class="btn btn-primary">Salvar agendamento</button>
+      <button type="button" id="btn-cancelar-desafio" class="btn hidden">Cancelar edição</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h2 style="margin: 0 0 10px; font-size: 1.1rem;">Desafios Agendados</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Filme</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tabela-desafios-body"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/admin_desafios.js' %}"></script>
+{% endblock %}

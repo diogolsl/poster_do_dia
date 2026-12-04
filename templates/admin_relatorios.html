@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Relatórios de Desempenho — Administração{% endblock %}
+
+{% block content %}
+<div class="space-between" style="margin-bottom: 12px;">
+  <div>
+    <h1 style="margin: 0;">Relatório de Desempenho</h1>
+    <p id="relatorio-subtitulo" style="margin: 2px 0 0; color: var(--muted); font-size: 0.9rem;">
+      Métricas consolidadas das partidas finalizadas.
+    </p>
+  </div>
+  <button type="button" id="btn-imprimir" class="btn btn-primary no-print">
+    Exportar PDF / Imprimir
+  </button>
+</div>
+
+<div class="card no-print">
+  <form id="form-filtros-relatorio" class="form-grid">
+    <div>
+      <label for="rel-data-de">Data inicial</label>
+      <input type="date" id="rel-data-de">
+    </div>
+    <div>
+      <label for="rel-data-ate">Data final</label>
+      <input type="date" id="rel-data-ate">
+    </div>
+    <div>
+      <label for="rel-resultado">Resultado</label>
+      <select id="rel-resultado">
+        <option value="">Todos</option>
+        <option value="VITORIA">Somente vitórias</option>
+        <option value="DERROTA">Somente derrotas</option>
+      </select>
+    </div>
+    <div>
+      <label for="rel-filme-id">Filme</label>
+      <select id="rel-filme-id">
+        <option value="">Todos os filmes</option>
+      </select>
+    </div>
+    <div style="display: flex; align-items: flex-end; gap: 8px;">
+      <button type="submit" class="btn btn-primary">Aplicar filtros</button>
+      <button type="button" id="btn-limpar-relatorio" class="btn">Limpar</button>
+    </div>
+  </form>
+</div>
+
+<div id="relatorio-alerta" class="alert hidden"></div>
+
+<div id="relatorio-conteudo">
+  <div class="grid-stats">
+    <div class="stat-box">
+      <div id="rel-total" class="stat-value">0</div>
+      <div class="stat-label">Partidas concluídas</div>
+    </div>
+    <div class="stat-box">
+      <div id="rel-taxa" class="stat-value">0%</div>
+      <div class="stat-label">Taxa de vitória</div>
+    </div>
+    <div class="stat-box">
+      <div id="rel-derrotas" class="stat-value">0</div>
+      <div class="stat-label">Derrotas</div>
+    </div>
+    <div class="stat-box">
+      <div id="rel-media" class="stat-value">0</div>
+      <div class="stat-label">Média de tentativas (vitórias)</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin: 0 0 10px; font-size: 1.05rem;">Distribuição de tentativas nas vitórias (1 a 6)</h2>
+    <div id="rel-distribuicao"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin: 0 0 10px; font-size: 1.05rem;">Filmes mais difíceis</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Filme</th>
+            <th>Ano</th>
+            <th>Partidas</th>
+            <th>Vitórias</th>
+            <th>Derrotas</th>
+            <th>Taxa de derrota</th>
+          </tr>
+        </thead>
+        <tbody id="rel-filmes-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/admin_relatorios.js' %}"></script>
+{% endblock %}

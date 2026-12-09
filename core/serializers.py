@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from .exceptions import ConflictError
 from .models import DesafioDiario, Filme, Genero
+from .services.jogo import sincronizar_generos
 
 
 class GeneroSerializer(serializers.ModelSerializer):
@@ -75,46 +76,26 @@ class FilmeSerializer(serializers.ModelSerializer):
             raise ConflictError("Já existe um filme cadastrado com este tmdb_id.")
         return value
 
-    def _sync_generos(self, filme: Filme, nomes_generos: list[str] | None):
-        if nomes_generos is None:
-            return
-        objetos = []
-        for nome in nomes_generos:
-            limpo = " ".join(nome.strip().split())
-            if not limpo:
-                continue
-            existente = Genero.objects.filter(nome__iexact=limpo).first()
-            if existente:
-                objetos.append(existente)
-            else:
-                objetos.append(Genero.objects.create(nome=limpo))
-        filme.generos.set(objetos)
-
     def create(self, validated_data):
         generos_data = validated_data.pop("generos", [])
         filme = Filme.objects.create(**validated_data)
-        self._sync_generos(filme, generos_data)
+        sincronizar_generos(filme, generos_data)
         return filme
 
     def update(self, instance, validated_data):
         generos_data = validated_data.pop("generos", None)
-        for attr, val in validated_data.items():
-            setattr(instance, attr, val)
-        instance.save()
+        instance = super().update(instance, validated_data)
         if generos_data is not None:
-            self._sync_generos(instance, generos_data)
+            sincronizar_generos(instance, generos_data)
         return instance
 
 
 class FilmeResumoSerializer(serializers.ModelSerializer):
-    generos = serializers.SerializerMethodField()
+    generos = GenerosField(read_only=True)
 
     class Meta:
         model = Filme
         fields = ["id", "titulo", "ano_lancamento", "diretor", "generos", "sinopse"]
-
-    def get_generos(self, obj):
-        return sorted(obj.generos.values_list("nome", flat=True))
 
 
 class DesafioDiarioSerializer(serializers.ModelSerializer):

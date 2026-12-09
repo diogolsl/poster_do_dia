@@ -12,99 +12,172 @@
     </p>
   </div>
   <div class="row">
-    <button type="button" id="btn-modo-diario" class="btn btn-primary">Desafio do Dia</button>
-    <button type="button" id="btn-modo-aleatorio" class="btn">Nova Partida Aleatória</button>
+    <form method="post" action="{% url 'web-jogo' %}" style="display:inline;">
+      {% csrf_token %}
+      <input type="hidden" name="acao" value="modo_diario">
+      <button type="submit" class="btn {% if modo == 'DIARIO' %}btn-primary{% endif %}">Desafio do Dia</button>
+    </form>
+    <form method="post" action="{% url 'web-jogo' %}" style="display:inline;">
+      {% csrf_token %}
+      <input type="hidden" name="acao" value="nova_aleatoria">
+      <button type="submit" class="btn {% if modo == 'ALEATORIO' %}btn-primary{% endif %}">Nova Partida Aleatória</button>
+    </form>
   </div>
 </div>
 
-<div id="jogo-alerta" class="alert hidden"></div>
+{% if jogo_erro %}
+  <div class="alert alert-error">{{ jogo_erro }}</div>
+{% endif %}
 
-<div id="jogo-area" class="grid-2 hidden">
+{% if partida %}
+<div class="grid-2">
   <div class="card">
     <div class="space-between" style="margin-bottom: 8px;">
-      <strong id="modo-badge">Desafio do Dia</strong>
-      <span id="partes-texto" class="badge">Partes: 1/6</span>
+      <strong>{% if partida.modo == 'DIARIO' %}Desafio do Dia{% else %}Partida Aleatória{% endif %}</strong>
+      <span class="badge">Partes: {{ partida.partes_reveladas }}/6</span>
     </div>
     <div class="poster-frame">
-      <img id="poster-img" src="" alt="Fração do pôster do filme">
+      <img src="{{ imagem_url }}" alt="Fração do pôster do filme">
     </div>
-    <p id="desafio-data-info" style="margin: 8px 0 0; font-size: 0.85rem; color: var(--muted);"></p>
+    <p style="margin: 8px 0 0; font-size: 0.85rem; color: var(--muted);">
+      {% if partida.modo == 'DIARIO' and partida.desafio_diario %}
+        Desafio da data: {{ partida.desafio_diario.data_desafio|date:"Y-m-d" }}
+      {% else %}
+        Modo livre: filme sorteado do catálogo
+      {% endif %}
+    </p>
   </div>
 
   <div>
-    <div id="painel-palpite" class="card">
-      <h2 style="margin: 0 0 10px; font-size: 1.1rem;">Seu palpite (<span id="tentativa-atual">1</span> de 6)</h2>
+    {% if not partida_finalizada %}
+    <div class="card">
+      <h2 style="margin: 0 0 10px; font-size: 1.1rem;">Seu palpite ({{ tentativa_atual }} de 6)</h2>
 
-      <div class="form-grid" style="margin-bottom: 10px;">
-        <div>
-          <label for="filtro-genero">Filtrar gênero (opcional)</label>
-          <select id="filtro-genero">
-            <option value="">Todos os gêneros</option>
-          </select>
+      <form method="post" action="{% url 'web-jogo' %}">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="palpite">
+        <input type="hidden" name="partida_id" value="{{ partida.id }}">
+        <input type="hidden" id="palpite-filme-id" name="filme_id" value="">
+
+        <div class="form-grid" style="margin-bottom: 10px;">
+          <div>
+            <label for="filtro-genero">Filtrar gênero (opcional)</label>
+            <select id="filtro-genero">
+              <option value="">Todos os gêneros</option>
+              {% for g in generos %}
+                <option value="{{ g.nome }}">{{ g.nome }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="filtro-ano">Filtrar ano (opcional)</label>
+            <input type="number" id="filtro-ano" min="1888" max="2100" placeholder="Ex: 2014">
+          </div>
         </div>
-        <div>
-          <label for="filtro-ano">Filtrar ano (opcional)</label>
-          <input type="number" id="filtro-ano" min="1888" max="2100" placeholder="Ex: 2014">
+
+        <div class="autocomplete-wrapper">
+          <label for="busca-filme">Digite o título do filme (mín. 2 letras)</label>
+          <input type="text" id="busca-filme" autocomplete="off" placeholder="Ex: Interestelar">
+          <div id="autocomplete-lista" class="autocomplete-list hidden"></div>
         </div>
-      </div>
 
-      <div class="autocomplete-wrapper">
-        <label for="busca-filme">Digite o título do filme (mín. 2 letras)</label>
-        <input type="text" id="busca-filme" autocomplete="off" placeholder="Ex: Interestelar">
-        <div id="autocomplete-lista" class="autocomplete-list hidden"></div>
-      </div>
-
-      <div class="row" style="margin-top: 12px;">
-        <button type="button" id="btn-confirmar-palpite" class="btn btn-primary" disabled>
-          Confirmar palpite
-        </button>
-        <span id="filme-selecionado-label" style="font-size: 0.9rem; color: var(--muted);"></span>
-      </div>
+        <div class="row" style="margin-top: 12px;">
+          <button type="submit" id="btn-confirmar-palpite" class="btn btn-primary" disabled>
+            Confirmar palpite
+          </button>
+          <span id="filme-selecionado-label" style="font-size: 0.9rem; color: var(--muted);"></span>
+        </div>
+      </form>
     </div>
+    {% else %}
+    <div class="card">
+      <h2 style="margin: 0 0 6px;">
+        {% if partida.status == 'VITORIA' %}
+          Parabéns! Você acertou!
+        {% else %}
+          Fim das 6 tentativas!
+        {% endif %}
+      </h2>
+      <p style="margin: 0 0 10px; color: var(--muted);">
+        {% if partida.status == 'VITORIA' %}
+          Você descobriu o filme em {{ partida.tentativas_utilizadas }} tentativa(s).
+        {% else %}
+          Não foi desta vez. Veja abaixo qual era o filme:
+        {% endif %}
+      </p>
 
-    <div id="painel-resultado" class="card hidden">
-      <h2 id="resultado-titulo" style="margin: 0 0 6px;"></h2>
-      <p id="resultado-subtitulo" style="margin: 0 0 10px; color: var(--muted);"></p>
-      <div id="filme-revelado-detalhes" style="margin-bottom: 12px;"></div>
+      {% if filme_revelado %}
+      <div class="stat-box" style="margin-bottom: 12px;">
+        <div>
+          <strong>{{ filme_revelado.titulo }}</strong>{% if filme_revelado.ano_lancamento %} ({{ filme_revelado.ano_lancamento }}){% endif %}
+        </div>
+        <div style="font-size:0.9rem; color: var(--muted); margin-top:4px;">
+          Direção: {{ filme_revelado.diretor|default:"-" }} · Gêneros: {{ filme_revelado_generos }}
+        </div>
+        {% if filme_revelado.sinopse %}
+          <p style="margin:8px 0 0; font-size:0.9rem;">{{ filme_revelado.sinopse }}</p>
+        {% endif %}
+      </div>
+      {% endif %}
+
       <div class="row">
-        <button type="button" id="btn-jogar-aleatoria-fim" class="btn btn-primary">
-          Jogar partida aleatória
-        </button>
-        <span id="cronometro-proximo" style="font-size: 0.85rem; color: var(--muted);"></span>
+        <form method="post" action="{% url 'web-jogo' %}" style="display:inline;">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="nova_aleatoria">
+          <button type="submit" class="btn btn-primary">Jogar partida aleatória</button>
+        </form>
+        {% if partida.modo == 'DIARIO' %}
+          <span id="cronometro-proximo" style="font-size: 0.85rem; color: var(--muted);"></span>
+        {% endif %}
       </div>
     </div>
+    {% endif %}
 
     <div class="card">
       <h3 style="margin: 0 0 6px; font-size: 1rem;">Histórico de palpites</h3>
-      <ul id="historico-palpites" class="guess-list"></ul>
-      <p id="historico-vazio" style="margin: 6px 0 0; color: var(--muted); font-size: 0.9rem;">
-        Nenhum palpite enviado ainda.
-      </p>
+      {% if tentativas %}
+        <ul class="guess-list">
+          {% for t in tentativas %}
+            <li class="guess-item {% if t.acertou %}ok{% else %}fail{% endif %}">
+              <span>
+                <strong>{{ t.numero|stringformat:"02d" }}.</strong>
+                {{ t.filme_palpite.titulo }}{% if t.filme_palpite.ano_lancamento %} ({{ t.filme_palpite.ano_lancamento }}){% endif %}
+              </span>
+              <span>{% if t.acertou %}Acertou{% else %}Errou{% endif %}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p style="margin: 6px 0 0; color: var(--muted); font-size: 0.9rem;">
+          Nenhum palpite enviado ainda.
+        </p>
+      {% endif %}
     </div>
 
     <div class="card">
-      <h3 style="margin: 0 0 8px; font-size: 1rem;">Suas estatísticas locais &amp; comunidade</h3>
+      <h3 style="margin: 0 0 8px; font-size: 1rem;">Suas estatísticas &amp; comunidade</h3>
       <div class="grid-stats" style="margin-bottom: 0;">
         <div class="stat-box">
-          <div id="stat-local-jogos" class="stat-value">0</div>
+          <div class="stat-value">{{ stats_jogador.jogos }}</div>
           <div class="stat-label">Seus jogos</div>
         </div>
         <div class="stat-box">
-          <div id="stat-local-vitorias" class="stat-value">0</div>
+          <div class="stat-value">{{ stats_jogador.vitorias }}</div>
           <div class="stat-label">Suas vitórias</div>
         </div>
         <div class="stat-box">
-          <div id="stat-local-sequencia" class="stat-value">0</div>
+          <div class="stat-value">{{ stats_jogador.sequencia }}</div>
           <div class="stat-label">Sequência atual</div>
         </div>
         <div class="stat-box">
-          <div id="stat-global-taxa" class="stat-value">-</div>
+          <div class="stat-value">{{ stats_globais.taxa_vitoria_percentual }}%</div>
           <div class="stat-label">Taxa global de acertos</div>
         </div>
       </div>
     </div>
   </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

@@ -1,102 +1,146 @@
 {% extends "base.html" %}
-{% load static %}
 
 {% block title %}Catálogo de Filmes — Administração{% endblock %}
 
 {% block content %}
 <div class="space-between" style="margin-bottom: 12px;">
   <h1 style="margin: 0;">Catálogo de Filmes</h1>
-  <button type="button" id="btn-novo-filme" class="btn btn-primary">+ Adicionar filme</button>
+  <a href="?novo=1{% if filtros_qs %}&amp;{{ filtros_qs }}{% endif %}&amp;pagina={{ pagina_atual }}" class="btn btn-primary" style="text-decoration:none;">
+    + Adicionar filme
+  </a>
 </div>
 
-<div id="catalogo-alerta" class="alert hidden"></div>
-
-<div id="form-filme-card" class="card hidden">
+{% if mostrar_form %}
+<div class="card">
   <div class="space-between" style="margin-bottom: 10px;">
-    <h2 id="form-filme-titulo" style="margin: 0; font-size: 1.15rem;">Novo Filme</h2>
-    <button type="button" id="btn-fechar-form" class="btn">Fechar</button>
+    <h2 style="margin: 0; font-size: 1.15rem;">
+      {% if filme_editando %}Editar Filme #{{ filme_editando.id }}{% else %}Novo Filme{% endif %}
+    </h2>
+    <a href="{% url 'web-admin-catalogo' %}{% if filtros_qs %}?{{ filtros_qs }}&amp;pagina={{ pagina_atual }}{% else %}?pagina={{ pagina_atual }}{% endif %}" class="btn" style="text-decoration:none;">
+      Fechar
+    </a>
   </div>
 
   <div class="card">
-    <label for="tmdb-query">Importar dados da TMDB (opcional)</label>
-    <div class="row">
-      <input type="text" id="tmdb-query" placeholder="Digite o título para buscar na TMDB..." style="flex: 1;">
-      <button type="button" id="btn-buscar-tmdb" class="btn">Buscar na TMDB</button>
-    </div>
-    <div id="tmdb-status" style="margin-top: 8px; font-size: 0.88rem; color: var(--muted);"></div>
-    <div id="tmdb-resultados" style="margin-top: 8px;"></div>
+    <form method="get" action="{% url 'web-admin-catalogo' %}">
+      {% if filme_editando %}
+        <input type="hidden" name="editar" value="{{ filme_editando.id }}">
+      {% else %}
+        <input type="hidden" name="novo" value="1">
+      {% endif %}
+      {% if filtros.titulo %}<input type="hidden" name="titulo" value="{{ filtros.titulo }}">{% endif %}
+      {% if filtros.genero %}<input type="hidden" name="genero" value="{{ filtros.genero }}">{% endif %}
+      {% if filtros.ano %}<input type="hidden" name="ano" value="{{ filtros.ano }}">{% endif %}
+      {% if filtros.diretor %}<input type="hidden" name="diretor" value="{{ filtros.diretor }}">{% endif %}
+      <input type="hidden" name="pagina" value="{{ pagina_atual }}">
+
+      <label for="tmdb-query">Importar dados da TMDB (opcional)</label>
+      <div class="row">
+        <input type="text" id="tmdb-query" name="tmdb_query" value="{{ tmdb_query }}" placeholder="Digite o título para buscar na TMDB..." style="flex: 1;">
+        <button type="submit" class="btn">Buscar na TMDB</button>
+      </div>
+    </form>
+
+    {% if tmdb_status %}
+      <div style="margin-top: 8px; font-size: 0.88rem; color: var(--muted);">{{ tmdb_status }}</div>
+    {% endif %}
+
+    {% if tmdb_resultados %}
+      <div style="margin-top: 8px;">
+        {% for item in tmdb_resultados %}
+          <div class="space-between" style="padding: 6px 0; border-bottom: 1px solid var(--line);">
+            <span>
+              <strong>{{ item.titulo }}</strong>{% if item.ano_lancamento %} ({{ item.ano_lancamento }}){% endif %} · TMDB #{{ item.tmdb_id }}
+            </span>
+            <a href="?{% if filme_editando %}editar={{ filme_editando.id }}{% else %}novo=1{% endif %}&amp;tmdb_import={{ item.tmdb_id }}{% if filtros_qs %}&amp;{{ filtros_qs }}{% endif %}&amp;pagina={{ pagina_atual }}" class="btn" style="padding:4px 8px; font-size:0.82rem; text-decoration:none;">
+              Importar
+            </a>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
   </div>
 
-  <form id="form-filme">
-    <input type="hidden" id="filme-id">
-    <input type="hidden" id="filme-tmdb-id">
+  <form method="post" action="{% url 'web-admin-catalogo' %}">
+    {% csrf_token %}
+    <input type="hidden" name="acao" value="salvar">
+    {% if filme_editando %}<input type="hidden" name="filme_id" value="{{ filme_editando.id }}">{% endif %}
+    {% if filtros.titulo %}<input type="hidden" name="filtro_titulo" value="{{ filtros.titulo }}">{% endif %}
+    {% if filtros.genero %}<input type="hidden" name="filtro_genero" value="{{ filtros.genero }}">{% endif %}
+    {% if filtros.ano %}<input type="hidden" name="filtro_ano" value="{{ filtros.ano }}">{% endif %}
+    {% if filtros.diretor %}<input type="hidden" name="filtro_diretor" value="{{ filtros.diretor }}">{% endif %}
+    <input type="hidden" name="pagina" value="{{ pagina_atual }}">
+    {{ form.tmdb_id }}
 
     <div class="form-grid" style="margin-bottom: 10px;">
       <div>
-        <label for="filme-titulo">Título *</label>
-        <input type="text" id="filme-titulo" required>
+        <label for="{{ form.titulo.id_for_label }}">Título *</label>
+        {{ form.titulo }}
       </div>
       <div>
-        <label for="filme-ano">Ano de lançamento</label>
-        <input type="number" id="filme-ano" min="1888" max="2100">
+        <label for="{{ form.ano_lancamento.id_for_label }}">Ano de lançamento</label>
+        {{ form.ano_lancamento }}
       </div>
       <div>
-        <label for="filme-diretor">Diretor(a)</label>
-        <input type="text" id="filme-diretor">
+        <label for="{{ form.diretor.id_for_label }}">Diretor(a)</label>
+        {{ form.diretor }}
       </div>
     </div>
 
     <div class="form-grid" style="margin-bottom: 10px;">
       <div>
-        <label for="filme-generos">Gêneros (separados por vírgula)</label>
-        <input type="text" id="filme-generos" placeholder="Ex: Ficção científica, Drama">
+        <label for="{{ form.generos_texto.id_for_label }}">Gêneros (separados por vírgula)</label>
+        {{ form.generos_texto }}
       </div>
       <div>
-        <label for="filme-poster-url">URL do pôster *</label>
-        <input type="text" id="filme-poster-url" required placeholder="https://... ou /media/posters/...">
+        <label for="{{ form.poster_url.id_for_label }}">URL do pôster *</label>
+        {{ form.poster_url }}
       </div>
     </div>
 
     <div style="margin-bottom: 10px;">
-      <label for="filme-sinopse">Sinopse</label>
-      <textarea id="filme-sinopse" rows="3"></textarea>
+      <label for="{{ form.sinopse.id_for_label }}">Sinopse</label>
+      {{ form.sinopse }}
     </div>
 
     <div class="row" style="margin-bottom: 12px;">
       <label style="display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text);">
-        <input type="checkbox" id="filme-ativo" checked style="width: auto;">
+        {{ form.ativo }}
         Filme ativo no catálogo
       </label>
     </div>
 
     <div class="row">
       <button type="submit" class="btn btn-primary">Salvar filme</button>
-      <button type="button" id="btn-cancelar-filme" class="btn">Cancelar</button>
+      <a href="{% url 'web-admin-catalogo' %}{% if filtros_qs %}?{{ filtros_qs }}&amp;pagina={{ pagina_atual }}{% else %}?pagina={{ pagina_atual }}{% endif %}" class="btn" style="text-decoration:none;">
+        Cancelar
+      </a>
     </div>
   </form>
 </div>
+{% endif %}
 
 <div class="card">
-  <form id="form-filtros-catalogo" class="form-grid" style="margin-bottom: 12px;">
+  <form method="get" action="{% url 'web-admin-catalogo' %}" class="form-grid" style="margin-bottom: 12px;">
     <div>
       <label for="filtro-cat-titulo">Título</label>
-      <input type="text" id="filtro-cat-titulo" placeholder="Buscar por título">
+      <input type="text" id="filtro-cat-titulo" name="titulo" value="{{ filtros.titulo }}" placeholder="Buscar por título">
     </div>
     <div>
       <label for="filtro-cat-genero">Gênero</label>
-      <input type="text" id="filtro-cat-genero" placeholder="Ex: Drama">
+      <input type="text" id="filtro-cat-genero" name="genero" value="{{ filtros.genero }}" placeholder="Ex: Drama">
     </div>
     <div>
       <label for="filtro-cat-ano">Ano</label>
-      <input type="number" id="filtro-cat-ano" min="1888" max="2100" placeholder="Ex: 2014">
+      <input type="number" id="filtro-cat-ano" name="ano" value="{{ filtros.ano }}" min="1888" max="2100" placeholder="Ex: 2014">
     </div>
     <div>
       <label for="filtro-cat-diretor">Diretor</label>
-      <input type="text" id="filtro-cat-diretor" placeholder="Nome do diretor">
+      <input type="text" id="filtro-cat-diretor" name="diretor" value="{{ filtros.diretor }}" placeholder="Nome do diretor">
     </div>
     <div style="display: flex; align-items: flex-end; gap: 8px;">
       <button type="submit" class="btn btn-primary">Buscar</button>
-      <button type="button" id="btn-limpar-filtros" class="btn">Limpar</button>
+      <a href="{% url 'web-admin-catalogo' %}" class="btn" style="text-decoration:none;">Limpar</a>
     </div>
   </form>
 
@@ -113,31 +157,63 @@
           <th>Ações</th>
         </tr>
       </thead>
-      <tbody id="tabela-filmes-body"></tbody>
+      <tbody>
+        {% for f in page_obj %}
+          <tr>
+            <td>{{ f.id }}</td>
+            <td><strong>{{ f.titulo }}</strong></td>
+            <td>{{ f.ano_lancamento|default:"-" }}</td>
+            <td>{% for g in f.generos.all %}{{ g.nome }}{% if not forloop.last %}, {% endif %}{% empty %}-{% endfor %}</td>
+            <td>{{ f.diretor|default:"-" }}</td>
+            <td>
+              {% if f.ativo %}
+                <span class="badge badge-ok">Ativo</span>
+              {% else %}
+                <span class="badge badge-off">Inativo</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="row">
+                <a href="?editar={{ f.id }}{% if filtros_qs %}&amp;{{ filtros_qs }}{% endif %}&amp;pagina={{ pagina_atual }}" class="btn" style="padding:4px 8px; font-size:0.82rem; text-decoration:none;">
+                  Editar
+                </a>
+                <form method="post" action="{% url 'web-admin-catalogo' %}" onsubmit="return confirm('Tem certeza que deseja remover &quot;{{ f.titulo|escapejs }}&quot;?');" style="display:inline;">
+                  {% csrf_token %}
+                  <input type="hidden" name="acao" value="excluir">
+                  <input type="hidden" name="filme_id" value="{{ f.id }}">
+                  {% if filtros.titulo %}<input type="hidden" name="filtro_titulo" value="{{ filtros.titulo }}">{% endif %}
+                  {% if filtros.genero %}<input type="hidden" name="filtro_genero" value="{{ filtros.genero }}">{% endif %}
+                  {% if filtros.ano %}<input type="hidden" name="filtro_ano" value="{{ filtros.ano }}">{% endif %}
+                  {% if filtros.diretor %}<input type="hidden" name="filtro_diretor" value="{{ filtros.diretor }}">{% endif %}
+                  <input type="hidden" name="pagina" value="{{ pagina_atual }}">
+                  <button type="submit" class="btn btn-danger" style="padding:4px 8px; font-size:0.82rem;">Excluir</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" style="color:var(--muted);">Nenhum filme encontrado.</td></tr>
+        {% endfor %}
+      </tbody>
     </table>
   </div>
 
   <div class="space-between" style="margin-top: 12px;">
-    <span id="catalogo-paginacao-info" style="font-size: 0.88rem; color: var(--muted);"></span>
+    <span style="font-size: 0.88rem; color: var(--muted);">
+      Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} registro(s))
+    </span>
     <div class="row">
-      <button type="button" id="btn-pag-anterior" class="btn">Anterior</button>
-      <button type="button" id="btn-pag-proxima" class="btn">Próxima</button>
+      {% if page_obj.has_previous %}
+        <a href="?pagina={{ page_obj.previous_page_number }}{% if filtros_qs %}&amp;{{ filtros_qs }}{% endif %}" class="btn" style="text-decoration:none;">Anterior</a>
+      {% else %}
+        <button type="button" class="btn" disabled>Anterior</button>
+      {% endif %}
+      {% if page_obj.has_next %}
+        <a href="?pagina={{ page_obj.next_page_number }}{% if filtros_qs %}&amp;{{ filtros_qs }}{% endif %}" class="btn" style="text-decoration:none;">Próxima</a>
+      {% else %}
+        <button type="button" class="btn" disabled>Próxima</button>
+      {% endif %}
     </div>
   </div>
 </div>
-
-<div id="modal-confirmar-exclusao" class="modal-backdrop hidden">
-  <div class="modal-box">
-    <h3 style="margin: 0 0 8px;">Remover filme</h3>
-    <p id="modal-exclusao-texto" style="margin: 0 0 14px; color: var(--muted);"></p>
-    <div class="row" style="justify-content: flex-end;">
-      <button type="button" id="btn-cancelar-exclusao" class="btn">Cancelar</button>
-      <button type="button" id="btn-confirmar-exclusao" class="btn btn-danger">Sim, remover</button>
-    </div>
-  </div>
-</div>
-{% endblock %}
-
-{% block scripts %}
-<script src="{% static 'js/admin_catalogo.js' %}"></script>
 {% endblock %}

@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load static %}
 
 {% block title %}Desafios Diários — Administração{% endblock %}
 
@@ -8,23 +7,28 @@
   <h1 style="margin: 0;">Agendar Desafios Diários</h1>
 </div>
 
-<div id="desafios-alerta" class="alert hidden"></div>
-
 <div class="card">
-  <h2 id="form-desafio-titulo" style="margin: 0 0 10px; font-size: 1.1rem;">Novo / Editar Agendamento</h2>
-  <form id="form-desafio" class="form-grid">
-    <input type="hidden" id="desafio-id">
+  <h2 style="margin: 0 0 10px; font-size: 1.1rem;">
+    {% if desafio_editando %}Editar Agendamento #{{ desafio_editando.id }}{% else %}Novo Agendamento{% endif %}
+  </h2>
+  <form method="post" action="{% url 'web-admin-desafios' %}" class="form-grid">
+    {% csrf_token %}
+    <input type="hidden" name="acao" value="salvar">
+    {% if desafio_editando %}<input type="hidden" name="desafio_id" value="{{ desafio_editando.id }}">{% endif %}
+
     <div>
-      <label for="desafio-data">Data do desafio *</label>
-      <input type="date" id="desafio-data" required>
+      <label for="{{ form.data_desafio.id_for_label }}">Data do desafio *</label>
+      {{ form.data_desafio }}
     </div>
     <div>
-      <label for="desafio-filme-id">Filme *</label>
-      <select id="desafio-filme-id" required></select>
+      <label for="{{ form.filme.id_for_label }}">Filme *</label>
+      {{ form.filme }}
     </div>
     <div style="display: flex; align-items: flex-end; gap: 8px;">
       <button type="submit" class="btn btn-primary">Salvar agendamento</button>
-      <button type="button" id="btn-cancelar-desafio" class="btn hidden">Cancelar edição</button>
+      {% if desafio_editando %}
+        <a href="{% url 'web-admin-desafios' %}" class="btn" style="text-decoration:none;">Cancelar edição</a>
+      {% endif %}
     </div>
   </form>
 </div>
@@ -40,12 +44,28 @@
           <th>Ações</th>
         </tr>
       </thead>
-      <tbody id="tabela-desafios-body"></tbody>
+      <tbody>
+        {% for d in desafios %}
+          <tr>
+            <td><strong>{{ d.data_desafio|date:"Y-m-d" }}</strong></td>
+            <td>{{ d.filme.titulo }}</td>
+            <td>
+              <div class="row">
+                <a href="?editar={{ d.id }}" class="btn" style="padding:4px 8px; font-size:0.82rem; text-decoration:none;">Editar</a>
+                <form method="post" action="{% url 'web-admin-desafios' %}" onsubmit="return confirm('Remover o desafio de {{ d.data_desafio|date:'Y-m-d' }}?');" style="display:inline;">
+                  {% csrf_token %}
+                  <input type="hidden" name="acao" value="excluir">
+                  <input type="hidden" name="desafio_id" value="{{ d.id }}">
+                  <button type="submit" class="btn btn-danger" style="padding:4px 8px; font-size:0.82rem;">Remover</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" style="color:var(--muted);">Nenhum desafio agendado.</td></tr>
+        {% endfor %}
+      </tbody>
     </table>
   </div>
 </div>
-{% endblock %}
-
-{% block scripts %}
-<script src="{% static 'js/admin_desafios.js' %}"></script>
 {% endblock %}

@@ -1,12 +1,5 @@
-import random
-from datetime import date
-
-from django.contrib.auth import authenticate, get_user_model
-from django.db import transaction
-from django.db.models import Avg, Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.authtoken.models import Token
@@ -16,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .exceptions import ConflictError
-from .models import DesafioDiario, Filme, Genero, Partida, Tentativa
+from .models import DesafioDiario, Filme, Genero, Partida
 from .pagination import ContratoPagination
 from .permissions import IsAdminStaff
 from .serializers import (
@@ -29,33 +22,61 @@ from .serializers import (
     PartidaCreateSerializer,
     TentativaCreateSerializer,
 )
+from .services.jogo import (
+    JogoError,
+    autenticar_admin,
+    desativar_filme,
+    excluir_desafio,
+    filtrar_filmes,
+    iniciar_ou_retomar_partida,
+    obter_desafio_hoje,
+    registrar_tentativa,
+)
 from .services.poster import render_masked_poster
+from .services.relatorios import (
+    calcular_resumo_partidas,
+    filtrar_partidas_finalizadas,
+    gerar_relatorio_admin,
+    parse_date_param,
+)
 from .services.tmdb import TMDBError, get_movie_details, search_movies
 
-User = get_user_model()
+
+def _is_staff(request) -> bool:
+    return bool(request.user and request.user.is_authenticated and request.user.is_staff)
 
 
-def _parse_date_param(raw_value: str | None, field_name: str) -> date | None:
-    if not raw_value:
-        return None
-    try:
-        return date.fromisoformat(raw_value.strip())
-    except ValueError as exc:
-        raise ValidationError({field_name: "Informe uma data válida no formato YYYY-MM-DD."}) from exc
+def _handle_jogo_error(exc: JogoError) -> Response:
+    if exc.status_code == status.HTTP_400_BAD_REQUEST and exc.field:
+        raise ValidationError({exc.field: exc.message})
+    if exc.status_code == status.HTTP_409_CONFLICT:
+        raise ConflictError(exc.message)
+    return Response(
+        {"error": exc.message, "code": exc.status_code},
+        status=exc.status_code,
+    )
+
+
+def _serialize_admin_user(user) -> dict:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "nome": user.get_full_name() or user.username,
+        "email": user.email,
+    }
 
 
 def _serialize_partida(partida: Partida) -> dict:
-    tentativas_list = []
-    for t in partida.tentativas.select_related("filme_palpite").order_by("numero"):
-        tentativas_list.append(
-            {
-                "numero": t.numero,
-                "filme_id": t.filme_palpite_id,
-                "titulo": t.filme_palpite.titulo,
-                "ano_lancamento": t.filme_palpite.ano_lancamento,
-                "acertou": t.acertou,
-            }
-        )
+    tentativas_list = [
+        {
+            "numero": t.numero,
+            "filme_id": t.filme_palpite_id,
+            "titulo": t.filme_palpite.titulo,
+            "ano_lancamento": t.filme_palpite.ano_lancamento,
+            "acertou": t.acertou,
+        }
+        for t in partida.tentativas.select_related("filme_palpite").order_by("numero")
+    ]
 
     payload = {
         "partida_id": partida.id,
@@ -79,9 +100,7 @@ def _serialize_partida(partida: Partida) -> dict:
 
 class FilmeListCreateAPIView(APIView):
     def get_permissions(self):
-        if self.request.method == "POST":
-            return [IsAdminStaff()]
-        return [AllowAny()]
+        return [IsAdminStaff()] if self.request.method == "POST" else [AllowAny()]
 
     @extend_schema(
         summary="Listar e buscar filmes",
@@ -96,39 +115,24 @@ class FilmeListCreateAPIView(APIView):
         responses={200: FilmeSerializer(many=True)},
     )
     def get(self, request):
-        qs = Filme.objects.prefetch_related("generos").all()
+        incluir_inativos = (
+            request.query_params.get("incluir_inativos", "").lower() == "true"
+            and _is_staff(request)
+        )
+        try:
+            qs = filtrar_filmes(
+                titulo=request.query_params.get("titulo") or "",
+                genero=request.query_params.get("genero") or "",
+                diretor=request.query_params.get("diretor") or "",
+                ano_raw=request.query_params.get("ano") or "",
+                incluir_inativos=incluir_inativos,
+            )
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
 
-        incluir_inativos = request.query_params.get("incluir_inativos", "").lower() == "true"
-        is_staff = bool(request.user and request.user.is_authenticated and request.user.is_staff)
-        if not (incluir_inativos and is_staff):
-            qs = qs.filter(ativo=True)
-
-        titulo = (request.query_params.get("titulo") or "").strip()
-        if titulo:
-            qs = qs.filter(titulo__icontains=titulo)
-
-        genero = (request.query_params.get("genero") or "").strip()
-        if genero:
-            qs = qs.filter(generos__nome__iexact=genero)
-
-        diretor = (request.query_params.get("diretor") or "").strip()
-        if diretor:
-            qs = qs.filter(diretor__icontains=diretor)
-
-        ano_raw = (request.query_params.get("ano") or "").strip()
-        if ano_raw:
-            if not ano_raw.isdigit():
-                raise ValidationError({"ano": "Informe um ano válido."})
-            ano = int(ano_raw)
-            if not (1888 <= ano <= 2100):
-                raise ValidationError({"ano": "Informe um ano válido entre 1888 e 2100."})
-            qs = qs.filter(ano_lancamento=ano)
-
-        qs = qs.distinct().order_by("id")
         paginator = ContratoPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
-        serializer = FilmeSerializer(page, many=True)
-        return paginator.get_paginated_response(serializer.data)
+        return paginator.get_paginated_response(FilmeSerializer(page, many=True).data)
 
     @extend_schema(
         summary="Cadastrar novo filme (Admin)",
@@ -144,15 +148,12 @@ class FilmeListCreateAPIView(APIView):
 
 class FilmeDetailAPIView(APIView):
     def get_permissions(self):
-        if self.request.method in ("PUT", "DELETE"):
-            return [IsAdminStaff()]
-        return [AllowAny()]
+        return [IsAdminStaff()] if self.request.method in ("PUT", "DELETE") else [AllowAny()]
 
     @extend_schema(summary="Detalhar um filme", responses={200: FilmeSerializer})
     def get(self, request, pk: int):
-        is_staff = bool(request.user and request.user.is_authenticated and request.user.is_staff)
         qs = Filme.objects.prefetch_related("generos")
-        if not is_staff:
+        if not _is_staff(request):
             qs = qs.filter(ativo=True)
         filme = get_object_or_404(qs, pk=pk)
         return Response(FilmeSerializer(filme).data, status=status.HTTP_200_OK)
@@ -172,20 +173,20 @@ class FilmeDetailAPIView(APIView):
     @extend_schema(summary="Desativar um filme (Admin)", responses={204: None})
     def delete(self, request, pk: int):
         filme = get_object_or_404(Filme, pk=pk)
-        hoje = timezone.localdate()
-        if DesafioDiario.objects.filter(filme=filme, data_desafio__gte=hoje).exists():
-            raise ConflictError(
-                "Este filme não pode ser excluído pois está agendado para um desafio diário."
-            )
-        filme.ativo = False
-        filme.save(update_fields=["ativo", "atualizado_em"])
+        try:
+            desativar_filme(filme)
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class GeneroListAPIView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(summary="Listar gêneros cadastrados", responses={200: GeneroSerializer(many=True)})
+    @extend_schema(
+        summary="Listar gêneros cadastrados",
+        responses={200: GeneroSerializer(many=True)},
+    )
     def get(self, request):
         generos = Genero.objects.all().order_by("nome")
         return Response(GeneroSerializer(generos, many=True).data, status=status.HTTP_200_OK)
@@ -199,8 +200,7 @@ class DesafioHojeAPIView(APIView):
         responses={200: DesafioHojeSerializer},
     )
     def get(self, request):
-        hoje = timezone.localdate()
-        desafio = DesafioDiario.objects.filter(data_desafio=hoje, filme__ativo=True).first()
+        desafio = obter_desafio_hoje()
         if not desafio:
             return Response(
                 {
@@ -230,59 +230,13 @@ class PartidaCreateAPIView(APIView):
         jogador_uuid = serializer.validated_data["jogador_uuid"]
         modo = serializer.validated_data.get("modo", Partida.MODO_DIARIO)
 
-        if modo == Partida.MODO_DIARIO:
-            hoje = timezone.localdate()
-            desafio = DesafioDiario.objects.select_related("filme").filter(
-                data_desafio=hoje, filme__ativo=True
-            ).first()
-            if not desafio:
-                return Response(
-                    {
-                        "error": "Desafio diário indisponível no momento. Tente novamente mais tarde.",
-                        "code": status.HTTP_404_NOT_FOUND,
-                    },
-                    status=status.HTTP_404_NOT_FOUND,
-                )
-            partida, created = Partida.objects.get_or_create(
-                desafio_diario=desafio,
-                jogador_uuid=jogador_uuid,
-                defaults={
-                    "filme_alvo": desafio.filme,
-                    "modo": Partida.MODO_DIARIO,
-                },
-            )
-            code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-            return Response(_serialize_partida(partida), status=code)
+        try:
+            partida, created = iniciar_ou_retomar_partida(jogador_uuid, modo)
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
 
-        # Modo ALEATORIO
-        filmes_ativos = list(Filme.objects.filter(ativo=True))
-        if not filmes_ativos:
-            return Response(
-                {
-                    "error": "Nenhum filme ativo disponível para partida aleatória.",
-                    "code": status.HTTP_404_NOT_FOUND,
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        ultima = (
-            Partida.objects.filter(jogador_uuid=jogador_uuid, modo=Partida.MODO_ALEATORIO)
-            .order_by("-iniciado_em")
-            .first()
-        )
-        candidatos = (
-            [f for f in filmes_ativos if not ultima or f.id != ultima.filme_alvo_id]
-            if len(filmes_ativos) > 1
-            else filmes_ativos
-        )
-        filme_escolhido = random.choice(candidatos)
-        partida = Partida.objects.create(
-            desafio_diario=None,
-            filme_alvo=filme_escolhido,
-            modo=Partida.MODO_ALEATORIO,
-            jogador_uuid=jogador_uuid,
-        )
-        return Response(_serialize_partida(partida), status=status.HTTP_201_CREATED)
+        code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        return Response(_serialize_partida(partida), status=code)
 
 
 class PartidaImagemAPIView(APIView):
@@ -313,57 +267,26 @@ class PartidaTentativaCreateAPIView(APIView):
     def post(self, request, pk: int):
         serializer = TentativaCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        filme_id = serializer.validated_data["filme_id"]
-        jogador_uuid = serializer.validated_data.get("jogador_uuid")
 
-        with transaction.atomic():
-            partida = get_object_or_404(
-                Partida.objects.select_for_update().select_related("filme_alvo"),
-                pk=pk,
+        try:
+            partida, tentativa = registrar_tentativa(
+                partida_id=pk,
+                filme_id=serializer.validated_data["filme_id"],
+                jogador_uuid=serializer.validated_data.get("jogador_uuid"),
             )
-            if jogador_uuid and partida.jogador_uuid != jogador_uuid:
-                return Response(
-                    {"error": "Recurso não encontrado", "code": status.HTTP_404_NOT_FOUND},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
 
-            if partida.status != Partida.STATUS_EM_ANDAMENTO or partida.tentativas_utilizadas >= 6:
-                raise ConflictError("Esta partida já foi finalizada e não aceita novos palpites.")
-
-            filme_palpite = get_object_or_404(Filme, pk=filme_id, ativo=True)
-
-            if Tentativa.objects.filter(partida=partida, filme_palpite=filme_palpite).exists():
-                raise ValidationError({"filme_id": "Este filme já foi utilizado como palpite nesta partida."})
-
-            numero = partida.tentativas_utilizadas + 1
-            acertou = filme_palpite.id == partida.filme_alvo_id
-
-            Tentativa.objects.create(
-                partida=partida,
-                filme_palpite=filme_palpite,
-                numero=numero,
-                acertou=acertou,
-            )
-
-            partida.tentativas_utilizadas = numero
-            if acertou:
-                partida.status = Partida.STATUS_VITORIA
-                partida.finalizado_em = timezone.now()
-            elif numero >= 6:
-                partida.status = Partida.STATUS_DERROTA
-                partida.finalizado_em = timezone.now()
-
-            partida.save(update_fields=["tentativas_utilizadas", "status", "finalizado_em"])
-
+        filme_palpite = tentativa.filme_palpite
         payload = {
             "partida_id": partida.id,
-            "numero_tentativa": numero,
+            "numero_tentativa": tentativa.numero,
             "filme_palpite": {
                 "id": filme_palpite.id,
                 "titulo": filme_palpite.titulo,
                 "ano_lancamento": filme_palpite.ano_lancamento,
             },
-            "acertou": acertou,
+            "acertou": tentativa.acertou,
             "status_partida": partida.status,
             "partes_reveladas": partida.partes_reveladas,
             "tentativas_restantes": max(0, 6 - partida.tentativas_utilizadas),
@@ -373,22 +296,6 @@ class PartidaTentativaCreateAPIView(APIView):
             payload["filme_revelado"] = FilmeResumoSerializer(partida.filme_alvo).data
 
         return Response(payload, status=status.HTTP_201_CREATED)
-
-
-def _filter_partidas_finalizadas(request):
-    data_de = _parse_date_param(request.query_params.get("data_de"), "data_de")
-    data_ate = _parse_date_param(request.query_params.get("data_ate"), "data_ate")
-    if data_de and data_ate and data_de > data_ate:
-        raise ValidationError({"data_de": "A data inicial não pode ser maior que a data final."})
-
-    qs = Partida.objects.filter(
-        status__in=[Partida.STATUS_VITORIA, Partida.STATUS_DERROTA]
-    )
-    if data_de:
-        qs = qs.filter(iniciado_em__date__gte=data_de)
-    if data_ate:
-        qs = qs.filter(iniciado_em__date__lte=data_ate)
-    return qs, data_de, data_ate
 
 
 class EstatisticasPublicasAPIView(APIView):
@@ -402,29 +309,22 @@ class EstatisticasPublicasAPIView(APIView):
         ],
     )
     def get(self, request):
-        qs, data_de, data_ate = _filter_partidas_finalizadas(request)
-        total = qs.count()
-        vitorias = qs.filter(status=Partida.STATUS_VITORIA).count()
-        derrotas = qs.filter(status=Partida.STATUS_DERROTA).count()
-        taxa = round((vitorias / total) * 100, 1) if total > 0 else 0.0
-        media = (
-            qs.filter(status=Partida.STATUS_VITORIA).aggregate(
-                avg=Avg("tentativas_utilizadas")
-            )["avg"]
-            or 0.0
-        )
+        try:
+            qs, data_de, data_ate = filtrar_partidas_finalizadas(
+                data_de_raw=request.query_params.get("data_de"),
+                data_ate_raw=request.query_params.get("data_ate"),
+            )
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
 
+        resumo = calcular_resumo_partidas(qs)
         return Response(
             {
                 "periodo": {
                     "data_de": data_de.isoformat() if data_de else None,
                     "data_ate": data_ate.isoformat() if data_ate else None,
                 },
-                "total_partidas_finalizadas": total,
-                "vitorias": vitorias,
-                "derrotas": derrotas,
-                "taxa_vitoria_percentual": taxa,
-                "media_tentativas": round(float(media), 2),
+                **resumo,
             },
             status=status.HTTP_200_OK,
         )
@@ -443,84 +343,17 @@ class AdminRelatoriosAPIView(APIView):
         ],
     )
     def get(self, request):
-        qs, data_de, data_ate = _filter_partidas_finalizadas(request)
-
-        resultado = (request.query_params.get("resultado") or "").strip().upper()
-        if resultado:
-            if resultado not in (Partida.STATUS_VITORIA, Partida.STATUS_DERROTA):
-                raise ValidationError({"resultado": "Use VITORIA ou DERROTA."})
-            qs = qs.filter(status=resultado)
-
-        filme_id_raw = (request.query_params.get("filme_id") or "").strip()
-        if filme_id_raw:
-            if not filme_id_raw.isdigit():
-                raise ValidationError({"filme_id": "Informe um ID de filme numérico."})
-            qs = qs.filter(filme_alvo_id=int(filme_id_raw))
-
-        total = qs.count()
-        vitorias = qs.filter(status=Partida.STATUS_VITORIA).count()
-        derrotas = qs.filter(status=Partida.STATUS_DERROTA).count()
-        taxa = round((vitorias / total) * 100, 1) if total > 0 else 0.0
-        media = (
-            qs.filter(status=Partida.STATUS_VITORIA).aggregate(
-                avg=Avg("tentativas_utilizadas")
-            )["avg"]
-            or 0.0
-        )
-
-        dist = {str(n): 0 for n in range(1, 7)}
-        for row in (
-            qs.filter(status=Partida.STATUS_VITORIA)
-            .values("tentativas_utilizadas")
-            .annotate(qtd=Count("id"))
-        ):
-            key = str(row["tentativas_utilizadas"])
-            if key in dist:
-                dist[key] = row["qtd"]
-
-        dificeis_qs = (
-            qs.values("filme_alvo_id", "filme_alvo__titulo", "filme_alvo__ano_lancamento")
-            .annotate(
-                total_partidas=Count("id"),
-                vitorias=Count("id", filter=Q(status=Partida.STATUS_VITORIA)),
-                derrotas=Count("id", filter=Q(status=Partida.STATUS_DERROTA)),
+        try:
+            relatorio = gerar_relatorio_admin(
+                data_de_raw=request.query_params.get("data_de"),
+                data_ate_raw=request.query_params.get("data_ate"),
+                resultado_raw=request.query_params.get("resultado"),
+                filme_id_raw=request.query_params.get("filme_id"),
             )
-        )
-        filmes_mais_dificeis = []
-        for item in dificeis_qs:
-            tp = item["total_partidas"]
-            taxa_derrota = round((item["derrotas"] / tp) * 100, 1) if tp > 0 else 0.0
-            filmes_mais_dificeis.append(
-                {
-                    "filme_id": item["filme_alvo_id"],
-                    "titulo": item["filme_alvo__titulo"],
-                    "ano_lancamento": item["filme_alvo__ano_lancamento"],
-                    "partidas": tp,
-                    "vitorias": item["vitorias"],
-                    "derrotas": item["derrotas"],
-                    "taxa_derrota_percentual": taxa_derrota,
-                }
-            )
-        filmes_mais_dificeis.sort(
-            key=lambda x: (-x["taxa_derrota_percentual"], -x["partidas"], x["titulo"])
-        )
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
 
-        return Response(
-            {
-                "periodo": {
-                    "data_de": data_de.isoformat() if data_de else None,
-                    "data_ate": data_ate.isoformat() if data_ate else None,
-                },
-                "total_partidas_finalizadas": total,
-                "vitorias": vitorias,
-                "derrotas": derrotas,
-                "taxa_vitoria_percentual": taxa,
-                "media_tentativas": round(float(media), 2),
-                "distribuicao_tentativas": dist,
-                "filmes_mais_dificeis": filmes_mais_dificeis,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response(relatorio, status=status.HTTP_200_OK)
 
 
 class DesafioListCreateAPIView(APIView):
@@ -528,8 +361,11 @@ class DesafioListCreateAPIView(APIView):
 
     @extend_schema(summary="Listar desafios agendados (Admin)")
     def get(self, request):
-        data_de = _parse_date_param(request.query_params.get("data_de"), "data_de")
-        data_ate = _parse_date_param(request.query_params.get("data_ate"), "data_ate")
+        try:
+            data_de = parse_date_param(request.query_params.get("data_de"), "data_de")
+            data_ate = parse_date_param(request.query_params.get("data_ate"), "data_ate")
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
 
         qs = DesafioDiario.objects.select_related("filme").all().order_by("-data_desafio")
         if data_de:
@@ -574,11 +410,10 @@ class DesafioDetailAPIView(APIView):
     @extend_schema(summary="Excluir desafio agendado (Admin)", responses={204: None})
     def delete(self, request, pk: int):
         desafio = get_object_or_404(DesafioDiario, pk=pk)
-        if desafio.partidas.exists():
-            raise ConflictError(
-                "Não é possível remover este desafio pois já existem partidas registradas para ele."
-            )
-        desafio.delete()
+        try:
+            excluir_desafio(desafio)
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -621,42 +456,26 @@ class TMDBDetalheAPIView(APIView):
 class AdminLoginAPIView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(summary="Autenticar administrador e emitir token Bearer", request=AdminLoginSerializer)
+    @extend_schema(
+        summary="Autenticar administrador e emitir token Bearer",
+        request=AdminLoginSerializer,
+    )
     def post(self, request):
         serializer = AdminLoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        identifier = serializer.validated_data["username"].strip()
-        password = serializer.validated_data["password"]
 
-        username = identifier
-        if "@" in identifier:
-            matched_user = User.objects.filter(email__iexact=identifier).first()
-            if matched_user:
-                username = matched_user.username
-
-        user = authenticate(request, username=username, password=password)
-        if not user or not user.is_active:
-            return Response(
-                {"error": "Credenciais inválidas.", "code": status.HTTP_401_UNAUTHORIZED},
-                status=status.HTTP_401_UNAUTHORIZED,
+        try:
+            user = autenticar_admin(
+                request,
+                serializer.validated_data["username"],
+                serializer.validated_data["password"],
             )
-        if not user.is_staff:
-            return Response(
-                {"error": "Usuário sem permissão de administrador.", "code": status.HTTP_403_FORBIDDEN},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        except JogoError as exc:
+            return _handle_jogo_error(exc)
 
         token, _ = Token.objects.get_or_create(user=user)
         return Response(
-            {
-                "token": token.key,
-                "usuario": {
-                    "id": user.id,
-                    "username": user.username,
-                    "nome": user.get_full_name() or user.username,
-                    "email": user.email,
-                },
-            },
+            {"token": token.key, "usuario": _serialize_admin_user(user)},
             status=status.HTTP_200_OK,
         )
 
@@ -676,13 +495,4 @@ class AdminMeAPIView(APIView):
 
     @extend_schema(summary="Verificar sessão administrativa atual")
     def get(self, request):
-        user = request.user
-        return Response(
-            {
-                "id": user.id,
-                "username": user.username,
-                "nome": user.get_full_name() or user.username,
-                "email": user.email,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response(_serialize_admin_user(request.user), status=status.HTTP_200_OK)

@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load static %}
 
 {% block title %}Relatórios de Desempenho — Administração{% endblock %}
 
@@ -7,71 +6,82 @@
 <div class="space-between" style="margin-bottom: 12px;">
   <div>
     <h1 style="margin: 0;">Relatório de Desempenho</h1>
-    <p id="relatorio-subtitulo" style="margin: 2px 0 0; color: var(--muted); font-size: 0.9rem;">
+    <p style="margin: 2px 0 0; color: var(--muted); font-size: 0.9rem;">
       Métricas consolidadas das partidas finalizadas.
     </p>
   </div>
-  <button type="button" id="btn-imprimir" class="btn btn-primary no-print">
+  <button type="button" class="btn btn-primary no-print" onclick="window.print()" {% if sem_dados or not relatorio %}disabled{% endif %}>
     Exportar PDF / Imprimir
   </button>
 </div>
 
 <div class="card no-print">
-  <form id="form-filtros-relatorio" class="form-grid">
+  <form method="get" action="{% url 'web-admin-relatorios' %}" class="form-grid">
     <div>
       <label for="rel-data-de">Data inicial</label>
-      <input type="date" id="rel-data-de">
+      <input type="date" id="rel-data-de" name="data_de" value="{{ filtros.data_de }}">
     </div>
     <div>
       <label for="rel-data-ate">Data final</label>
-      <input type="date" id="rel-data-ate">
+      <input type="date" id="rel-data-ate" name="data_ate" value="{{ filtros.data_ate }}">
     </div>
     <div>
       <label for="rel-resultado">Resultado</label>
-      <select id="rel-resultado">
+      <select id="rel-resultado" name="resultado">
         <option value="">Todos</option>
-        <option value="VITORIA">Somente vitórias</option>
-        <option value="DERROTA">Somente derrotas</option>
+        <option value="VITORIA" {% if filtros.resultado == "VITORIA" %}selected{% endif %}>Somente vitórias</option>
+        <option value="DERROTA" {% if filtros.resultado == "DERROTA" %}selected{% endif %}>Somente derrotas</option>
       </select>
     </div>
     <div>
       <label for="rel-filme-id">Filme</label>
-      <select id="rel-filme-id">
+      <select id="rel-filme-id" name="filme_id">
         <option value="">Todos os filmes</option>
+        {% for f in filmes %}
+          <option value="{{ f.id }}" {% if filtros.filme_id == f.id|stringformat:"s" %}selected{% endif %}>
+            {{ f.titulo }}{% if f.ano_lancamento %} ({{ f.ano_lancamento }}){% endif %}
+          </option>
+        {% endfor %}
       </select>
     </div>
     <div style="display: flex; align-items: flex-end; gap: 8px;">
       <button type="submit" class="btn btn-primary">Aplicar filtros</button>
-      <button type="button" id="btn-limpar-relatorio" class="btn">Limpar</button>
+      <a href="{% url 'web-admin-relatorios' %}" class="btn" style="text-decoration:none;">Limpar</a>
     </div>
   </form>
 </div>
 
-<div id="relatorio-alerta" class="alert hidden"></div>
-
-<div id="relatorio-conteudo">
+{% if sem_dados %}
+  <div class="alert">Nenhum dado encontrado para o período/filtro selecionado.</div>
+{% elif relatorio %}
   <div class="grid-stats">
     <div class="stat-box">
-      <div id="rel-total" class="stat-value">0</div>
+      <div class="stat-value">{{ relatorio.total_partidas_finalizadas }}</div>
       <div class="stat-label">Partidas concluídas</div>
     </div>
     <div class="stat-box">
-      <div id="rel-taxa" class="stat-value">0%</div>
+      <div class="stat-value">{{ relatorio.taxa_vitoria_percentual }}%</div>
       <div class="stat-label">Taxa de vitória</div>
     </div>
     <div class="stat-box">
-      <div id="rel-derrotas" class="stat-value">0</div>
+      <div class="stat-value">{{ relatorio.derrotas }}</div>
       <div class="stat-label">Derrotas</div>
     </div>
     <div class="stat-box">
-      <div id="rel-media" class="stat-value">0</div>
+      <div class="stat-value">{{ relatorio.media_tentativas }}</div>
       <div class="stat-label">Média de tentativas (vitórias)</div>
     </div>
   </div>
 
   <div class="card">
     <h2 style="margin: 0 0 10px; font-size: 1.05rem;">Distribuição de tentativas nas vitórias (1 a 6)</h2>
-    <div id="rel-distribuicao"></div>
+    {% for item in distribuicao_barras %}
+      <div class="bar-row">
+        <span class="bar-label">{{ item.tentativas }} tentativa{% if item.tentativas > 1 %}s{% endif %}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:{{ item.pct }}%;"></div></div>
+        <span class="bar-count">{{ item.qtd }}</span>
+      </div>
+    {% endfor %}
   </div>
 
   <div class="card">
@@ -88,13 +98,20 @@
             <th>Taxa de derrota</th>
           </tr>
         </thead>
-        <tbody id="rel-filmes-body"></tbody>
+        <tbody>
+          {% for item in relatorio.filmes_mais_dificeis %}
+            <tr>
+              <td><strong>{{ item.titulo }}</strong></td>
+              <td>{{ item.ano_lancamento|default:"-" }}</td>
+              <td>{{ item.partidas }}</td>
+              <td>{{ item.vitorias }}</td>
+              <td>{{ item.derrotas }}</td>
+              <td>{{ item.taxa_derrota_percentual }}%</td>
+            </tr>
+          {% endfor %}
+        </tbody>
       </table>
     </div>
   </div>
-</div>
-{% endblock %}
-
-{% block scripts %}
-<script src="{% static 'js/admin_relatorios.js' %}"></script>
+{% endif %}
 {% endblock %}

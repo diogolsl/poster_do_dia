@@ -13,39 +13,23 @@ TMDB_TIMEOUT = (4, 8)
 
 
 class TMDBError(Exception):
-    status_code = 502
-    message = "Erro ao consultar a API externa da TMDB."
-
-
-class TMDBConfigError(TMDBError):
-    status_code = 503
-    message = "Token da TMDB não configurado no servidor. Preencha os dados manualmente."
-
-
-class TMDBRateLimitError(TMDBError):
-    status_code = 503
-    message = "A API externa recebeu muitas solicitações. Aguarde um pouco e tente novamente."
-
-
-class TMDBUnavailableError(TMDBError):
-    status_code = 503
-    message = "Serviço externo temporariamente indisponível. Preencha os dados manualmente."
-
-
-class TMDBBadGatewayError(TMDBError):
-    status_code = 502
-    message = "Resposta inválida recebida da API externa da TMDB."
-
-
-class TMDBNotFoundError(TMDBError):
-    status_code = 404
-    message = "Filme não encontrado na API externa da TMDB."
+    def __init__(
+        self,
+        message: str = "Erro ao consultar a API externa da TMDB.",
+        status_code: int = 502,
+    ):
+        self.message = message
+        self.status_code = status_code
+        super().__init__(message)
 
 
 def _get_headers() -> dict:
     token = getattr(settings, "TMDB_READ_ACCESS_TOKEN", "").strip()
     if not token:
-        raise TMDBConfigError()
+        raise TMDBError(
+            "Token da TMDB não configurado no servidor. Preencha os dados manualmente.",
+            status_code=503,
+        )
     return {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -59,14 +43,24 @@ def _tmdb_get(path: str, params: dict | None = None) -> dict:
     for attempt in range(2):
         started = time.monotonic()
         try:
-            response = requests.get(url, headers=headers, params=params, timeout=TMDB_TIMEOUT)
+            response = requests.get(
+                url, headers=headers, params=params, timeout=TMDB_TIMEOUT
+            )
         except requests.RequestException as exc:
             duration_ms = int((time.monotonic() - started) * 1000)
-            logger.warning("TMDB erro de conexão (%s) em %dms: %s", path, duration_ms, exc.__class__.__name__)
+            logger.warning(
+                "TMDB erro de conexão (%s) em %dms: %s",
+                path,
+                duration_ms,
+                exc.__class__.__name__,
+            )
             if attempt == 0:
                 time.sleep(0.3)
                 continue
-            raise TMDBUnavailableError() from exc
+            raise TMDBError(
+                "Serviço externo temporariamente indisponível. Preencha os dados manualmente.",
+                status_code=503,
+            ) from exc
 
         duration_ms = int((time.monotonic() - started) * 1000)
         logger.info("TMDB GET %s -> %s (%dms)", path, response.status_code, duration_ms)
@@ -75,30 +69,48 @@ def _tmdb_get(path: str, params: dict | None = None) -> dict:
             try:
                 return response.json()
             except ValueError as exc:
-                raise TMDBBadGatewayError() from exc
+                raise TMDBError(
+                    "Resposta inválida recebida da API externa da TMDB.",
+                    status_code=502,
+                ) from exc
 
         if response.status_code == 401:
-            raise TMDBConfigError("Credencial da TMDB inválida ou expirada.")
+            raise TMDBError(
+                "Credencial da TMDB inválida ou expirada.", status_code=503
+            )
 
         if response.status_code == 404:
-            raise TMDBNotFoundError()
+            raise TMDBError(
+                "Filme não encontrado na API externa da TMDB.", status_code=404
+            )
 
         if response.status_code == 429:
             retry_after = response.headers.get("Retry-After")
             if attempt == 0 and retry_after and retry_after.isdigit() and int(retry_after) <= 2:
                 time.sleep(int(retry_after))
                 continue
-            raise TMDBRateLimitError()
+            raise TMDBError(
+                "A API externa recebeu muitas solicitações. Aguarde um pouco e tente novamente.",
+                status_code=503,
+            )
 
         if 500 <= response.status_code < 600:
             if attempt == 0:
                 time.sleep(0.3)
                 continue
-            raise TMDBUnavailableError()
+            raise TMDBError(
+                "Serviço externo temporariamente indisponível. Preencha os dados manualmente.",
+                status_code=503,
+            )
 
-        raise TMDBBadGatewayError()
+        raise TMDBError(
+            "Resposta inválida recebida da API externa da TMDB.", status_code=502
+        )
 
-    raise TMDBUnavailableError()
+    raise TMDBError(
+        "Serviço externo temporariamente indisponível. Preencha os dados manualmente.",
+        status_code=503,
+    )
 
 
 def get_image_base_url() -> str:
@@ -138,18 +150,17 @@ def search_movies(query: str) -> list[dict]:
         return cached
 
     data = _tmdb_get("/search/movie", params={"query": clean_query, "language": "pt-BR"})
-    results = []
-    for item in (data.get("results") or [])[:10]:
-        results.append(
-            {
-                "tmdb_id": item.get("id"),
-                "titulo": item.get("title") or item.get("original_title") or "",
-                "titulo_original": item.get("original_title") or "",
-                "ano_lancamento": _extract_year(item.get("release_date")),
-                "sinopse": item.get("overview") or "",
-                "poster_url": _build_poster_url(item.get("poster_path")),
-            }
-        )
+    results = [
+        {
+            "tmdb_id": item.get("id"),
+            "titulo": item.get("title") or item.get("original_title") or "",
+            "titulo_original": item.get("original_title") or "",
+            "ano_lancamento": _extract_year(item.get("release_date")),
+            "sinopse": item.get("overview") or "",
+            "poster_url": _build_poster_url(item.get("poster_path")),
+        }
+        for item in (data.get("results") or [])[:10]
+    ]
 
     cache.set(cache_key, results, timeout=60 * 10)
     return results
@@ -167,17 +178,21 @@ def get_movie_details(tmdb_id: int) -> dict:
     )
 
     crew = (data.get("credits") or {}).get("crew") or []
-    directors = [person.get("name") for person in crew if person.get("job") == "Director" and person.get("name")]
-    director_str = ", ".join(dict.fromkeys(directors))[:160]
-
-    generos = [g.get("name").strip() for g in (data.get("genres") or []) if g.get("name")]
+    directors = [
+        person.get("name")
+        for person in crew
+        if person.get("job") == "Director" and person.get("name")
+    ]
+    generos = [
+        g.get("name").strip() for g in (data.get("genres") or []) if g.get("name")
+    ]
 
     details = {
         "tmdb_id": data.get("id"),
         "titulo": data.get("title") or data.get("original_title") or "",
         "titulo_original": data.get("original_title") or "",
         "ano_lancamento": _extract_year(data.get("release_date")),
-        "diretor": director_str,
+        "diretor": ", ".join(dict.fromkeys(directors))[:160],
         "sinopse": data.get("overview") or "",
         "poster_url": _build_poster_url(data.get("poster_path")),
         "generos": generos,

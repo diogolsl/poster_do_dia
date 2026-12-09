@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load static %}
 
 {% block title %}Login Administrativo — Pôster do Dia{% endblock %}
 
@@ -10,16 +9,17 @@
     Entre com seu usuário ou e-mail de administrador para gerenciar filmes, desafios e relatórios.
   </p>
 
-  <div id="login-alerta" class="alert alert-error hidden"></div>
+  <form method="post" action="{% url 'web-admin-login' %}">
+    {% csrf_token %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
-  <form id="form-admin-login">
     <div style="margin-bottom: 12px;">
-      <label for="login-username">Usuário ou e-mail</label>
-      <input type="text" id="login-username" required placeholder="admin">
+      <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+      {{ form.username }}
     </div>
     <div style="margin-bottom: 14px;">
-      <label for="login-password">Senha</label>
-      <input type="password" id="login-password" required placeholder="••••••••">
+      <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+      {{ form.password }}
     </div>
     <button type="submit" class="btn btn-primary" style="width: 100%;">Entrar</button>
   </form>
@@ -28,8 +28,4 @@
     Credenciais padrão de desenvolvimento (seed): <code>admin</code> / <code>admin123</code>.
   </p>
 </div>
-{% endblock %}
-
-{% block scripts %}
-<script src="{% static 'js/admin_login.js' %}"></script>
 {% endblock %}

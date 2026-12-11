@@ -170,7 +170,7 @@ def registrar_tentativa(
     with transaction.atomic():
         partida = (
             Partida.objects.select_for_update()
-            .select_related("filme_alvo", "desafio_diario")
+            .select_related("filme_alvo")
             .filter(pk=partida_id)
             .first()
         )
